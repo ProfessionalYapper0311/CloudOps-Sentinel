@@ -4,7 +4,7 @@ from pathlib import Path
 # List of the Folders
 
 folders = [
-    "src",
+    "src/cloudops_sentinel",  # Corrected: match uv_build package directory in pyproject.toml
     "documents",
     "templates",
     "static",
@@ -23,14 +23,14 @@ files = [
     "Dockerfile",
     ".env",
 
-    # Source files
-    "src/__init__.py",
-    "src/config.py",
-    "src/db.py",
-    "src/ingestion.py",
-    "src/models.py",
-    "src/self_rag.py",
-    "src/vectorstore.py",
+    # Source files (corrected: placed inside src/cloudops_sentinel/ to match uv_build package)
+    "src/cloudops_sentinel/__init__.py",
+    "src/cloudops_sentinel/config.py",
+    "src/cloudops_sentinel/db.py",
+    "src/cloudops_sentinel/ingestion.py",
+    "src/cloudops_sentinel/models.py",
+    "src/cloudops_sentinel/self_rag.py",
+    "src/cloudops_sentinel/vectorstore.py",
 
     # Frontend
     "templates/index.html",
@@ -46,7 +46,9 @@ def create_project_structure():
 
     # Create files
     for file in files:
-        Path(file).touch(exist_ok=True)
+        file_path = Path(file)
+        file_path.parent.mkdir(parents=True, exist_ok=True)  # Corrected: ensure parent dirs exist before touch()
+        file_path.touch(exist_ok=True)
 
 
     print("Project structure created successfully!")
