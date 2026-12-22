@@ -63,6 +63,10 @@ logs/
 *.sqlite3
 *.db
 
+# Runtime uploads & local vector store data
+uploads/
+data/
+
 # IDEs & editors
 .vscode/
 .idea/
