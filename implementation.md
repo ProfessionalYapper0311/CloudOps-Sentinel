@@ -13,10 +13,10 @@ This document records the project setup, environment configuration, and step-by-
   - **LLM & Embeddings:** `langchain-google-genai` using `gemini-3.5-flash-lite` for chat/structured output and `gemini-embedding-001` (Steps 1–3, Corrective RAG) / `gemini-embedding-2` (Steps 4–6, Final)
   - **Document Ingestion & Vector Store:** `PyPDFLoader` (`langchain-community`), `RecursiveCharacterTextSplitter` (`chunk_size=600`, `chunk_overlap=150`), and in-memory `FAISS` (`k=4` retriever)
   - **Web Search (CRAG branch):** `tavily-python` / `langchain-tavily`
-- **Knowledge Base ([test_docs/](test_docs/)):**
-  - [Acme_Employee_Handbook_2026.pdf](test_docs/Acme_Employee_Handbook_2026.pdf)
-  - [Meridian_Employee_Handbook.pdf](test_docs/Meridian_Employee_Handbook.pdf)
-  - [Meridian_Information_Security_Policy.pdf](test_docs/Meridian_Information_Security_Policy.pdf)
+- **Knowledge Base ([self rag code/test_docs/](self%20rag%20code/test_docs/)):**
+  - [Acme_Employee_Handbook_2026.pdf](self%20rag%20code/test_docs/Acme_Employee_Handbook_2026.pdf)
+  - [Meridian_Employee_Handbook.pdf](self%20rag%20code/test_docs/Meridian_Employee_Handbook.pdf)
+  - [Meridian_Information_Security_Policy.pdf](self%20rag%20code/test_docs/Meridian_Information_Security_Policy.pdf)
 
 ---
 
