@@ -1,0 +1,25 @@
+#libraries for self rag code
+langchain
+langchain-core
+langchain-community
+langchain-google-genai
+langchain-text-splitters
+langgraph
+faiss-cpu
+pypdf
+pydantic
+python-dotenv
+tavily-python
+langchain-tavily
+
+#libraries for scalable modular architecture
+fastapi
+uvicorn[standard]
+python-multipart
+jinja2
+pydantic
+langchain-pinecone
+langgraph
+langgraph-checkpoint-sqlite
+pinecone
+python-docx
