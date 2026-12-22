@@ -13,10 +13,11 @@ This document records the project setup, environment configuration, and step-by-
   - **LLM & Embeddings:** `langchain-google-genai` using `gemini-3.5-flash-lite` for chat/structured output and `gemini-embedding-001` (Steps 1–3, Corrective RAG) / `gemini-embedding-2` (Steps 4–6, Final)
   - **Document Ingestion & Vector Store:** `PyPDFLoader` (`langchain-community`), `RecursiveCharacterTextSplitter` (`chunk_size=600`, `chunk_overlap=150`), and in-memory `FAISS` (`k=4` retriever)
   - **Web Search (CRAG branch):** `tavily-python` / `langchain-tavily`
-- **Knowledge Base ([self rag code/test_docs/](self%20rag%20code/test_docs/)):**
+- **Knowledge Base ([self rag code/test_docs/](self%20rag%20code/test_docs/)):** *(moved inside `self rag code/` and updated across all 8 notebooks)*
   - [Acme_Employee_Handbook_2026.pdf](self%20rag%20code/test_docs/Acme_Employee_Handbook_2026.pdf)
   - [Meridian_Employee_Handbook.pdf](self%20rag%20code/test_docs/Meridian_Employee_Handbook.pdf)
   - [Meridian_Information_Security_Policy.pdf](self%20rag%20code/test_docs/Meridian_Information_Security_Policy.pdf)
+- **Architecture Diagram:** [architecture.png](architecture.png)
 
 ---
 
@@ -154,8 +155,26 @@ This document records the project setup, environment configuration, and step-by-
 
 ---
 
-## 3. Next Steps for Productionization
+## 3. Production Application Scaffolding (`template.py`)
 
-1. **Move from notebooks into package code:** Port the finalized graph in [self_rag_final.ipynb](self%20rag%20code/self_rag_final.ipynb) into [src/cloudops_sentinel/](src/cloudops_sentinel/__init__.py) as modular Python modules (config, ingestion/indexing, nodes, graph builder).
-2. **Persist the vector index:** Save/load the FAISS index (`save_local` / `load_local`)—or swap in a managed/server vector DB—so chunks aren't re-embedded on every startup.
-3. **Optional CRAG integration & deprecation cleanup:** If web fallback is desired in the final Self-RAG pipeline, merge `web_search` from [corrective_rag_web.ipynb](self%20rag%20code/corrective_rag_web.ipynb) using `TavilySearch` from `langchain-tavily` (and cap web retries) instead of the deprecated `TavilySearchResults`.
+Added and corrected [template.py](template.py) to align with `uv_build`'s `src/cloudops_sentinel/` package layout (and ensure parent directories exist before `touch()`), then generated the project skeleton (placeholder files ready to be implemented):
+
+- **Root entrypoints & container:** [app.py](app.py), [data_ingestion.py](data_ingestion.py), [Dockerfile](Dockerfile)
+- **Package modules (`src/cloudops_sentinel/`):**
+  - [__init__.py](src/cloudops_sentinel/__init__.py)
+  - [config.py](src/cloudops_sentinel/config.py)
+  - [db.py](src/cloudops_sentinel/db.py)
+  - [ingestion.py](src/cloudops_sentinel/ingestion.py)
+  - [models.py](src/cloudops_sentinel/models.py)
+  - [self_rag.py](src/cloudops_sentinel/self_rag.py)
+  - [vectorstore.py](src/cloudops_sentinel/vectorstore.py)
+- **Frontend & runtime directories:** [templates/index.html](templates/index.html), [static/styles.css](static/styles.css), [static/app.js](static/app.js), `documents/`, `uploads/`, `data/`
+
+---
+
+## 4. Next Steps for Productionization
+
+1. **Port Self-RAG into `src/cloudops_sentinel/`:** Implement the finalized graph from [self_rag_final.ipynb](self%20rag%20code/self_rag_final.ipynb) across `config.py`, `models.py`, `ingestion.py`, `vectorstore.py`, and `self_rag.py`.
+2. **Persist the vector index & state:** Save/load the vector index (`data/`) and implement `db.py` / `data_ingestion.py` so chunks aren't re-embedded on every startup.
+3. **Wire API & frontend (`app.py`):** Implement `app.py`, `templates/index.html`, and `static/` (adding web dependencies such as `fastapi`, `uvicorn`, `jinja2`, and `python-multipart` via `uv add` when ready).
+4. **Optional CRAG integration & deprecation cleanup:** If web fallback is desired in the final Self-RAG pipeline, merge `web_search` from [corrective_rag_web.ipynb](self%20rag%20code/corrective_rag_web.ipynb) using `TavilySearch` from `langchain-tavily` (with capped web retries) instead of the deprecated `TavilySearchResults`.
