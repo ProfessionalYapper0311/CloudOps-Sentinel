@@ -1,180 +1,178 @@
-# CloudOps-Sentinel — Self-RAG Implementation Log
+# CloudOps-Sentinel — Self-RAG Implementation Guide
 
-This document records the project setup, environment configuration, and step-by-step LangGraph Self-RAG architecture built so far in [CloudOps-Sentinel](.).
-
----
-
-## 1. Environment & Project Setup
-
-- **Dependency & Environment Management:** Initialized with `uv` ([pyproject.toml](pyproject.toml), [uv.lock](uv.lock), [.python-version](.python-version) pinned to `3.13`), alongside a synchronized [requirements.txt](requirements.txt) and `.venv`.
-- **Git & Secrets Hygiene:** Configured [.gitignore](.gitignore) (ignoring `.venv/`, `.env`, `.env.*` except `!.env.example`, `!.env.template`, and `!.env.ignore`) and created [.env.ignore](.env.ignore) as a placeholder template for `TAVILY_API_KEY` and `GEMINI_API_KEY`.
-- **Core Stack:**
-  - **Orchestration:** `langgraph`, `langchain`, `langchain-core`, `pydantic`
-  - **LLM & Embeddings:** `langchain-google-genai` using `gemini-3.5-flash-lite` for chat/structured output and `gemini-embedding-001` (Steps 1–3, Corrective RAG) / `gemini-embedding-2` (Steps 4–6, Final)
-  - **Document Ingestion & Vector Store:** `PyPDFLoader` (`langchain-community`), `RecursiveCharacterTextSplitter` (`chunk_size=600`, `chunk_overlap=150`), and in-memory `FAISS` (`k=4` retriever)
-  - **Web Search (CRAG branch):** `tavily-python` / `langchain-tavily`
-- **Knowledge Base ([self rag code/test_docs/](self%20rag%20code/test_docs/)):** *(moved inside `self rag code/` and updated across all 8 notebooks)*
-  - [Acme_Employee_Handbook_2026.pdf](self%20rag%20code/test_docs/Acme_Employee_Handbook_2026.pdf)
-  - [Meridian_Employee_Handbook.pdf](self%20rag%20code/test_docs/Meridian_Employee_Handbook.pdf)
-  - [Meridian_Information_Security_Policy.pdf](self%20rag%20code/test_docs/Meridian_Information_Security_Policy.pdf)
-- **Architecture Diagram:** [architecture.png](architecture.png)
+An easy-to-follow record of what we have built so far in **CloudOps-Sentinel**, how each stage works, and the exact paths a question can take at every step.
 
 ---
 
-## 2. Step-by-Step Architecture Evolution
+## 1. Project Setup & Configuration
 
-| Step | Notebook | Key Capability Added |
+- **Python & Packages (`pyproject.toml`, `requirements.txt`, `.python-version`, `.venv`):**
+  - Set up with `uv` on Python `3.13`.
+  - Uses Google Gemini (`gemini-3.5-flash-lite` for chat/decisions and `gemini-embedding-001` / `gemini-embedding-2` for embeddings), LangGraph, LangChain, FAISS (for notebook prototyping), and Tavily (for web search).
+- **Environment & Git Safety (`.env`, `.env.ignore`, `.gitignore`):**
+  - [.gitignore](.gitignore) blocks `.env`, `.venv/`, `uploads/`, `data/`, and local database files while keeping [.env.ignore](.env.ignore) trackable as a safe template.
+  - [.env](.env) and [.env.ignore](.env.ignore) hold settings for:
+    - **Google Gemini:** `GOOGLE_API_KEY`, `GEMINI_MODEL`, `GEMINI_EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` (`3072`)
+    - **Pinecone (vector DB for production):** `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_NAMESPACE`, `PINECONE_CLOUD`, `PINECONE_REGION`
+    - **Web Search:** `TAVILY_API_KEY`
+    - **RAG & Storage Controls:** `TOP_K`, `MAX_SUPPORT_RETRIES`, `MAX_RETRIEVAL_REWRITES`, `MAX_WEB_REWRITES`, `DATABASE_PATH` (`data/audit.db`)
+    - **Tracing:** `LANGSMITH_TRACING`, `LANGSMITH_ENDPOINT`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`
+- **Sample Documents (`self rag code/test_docs/`):**
+  - Moved `test_docs/` inside `self rag code/` and updated all 8 notebooks to load the 3 sample PDFs from there:
+    - [Acme_Employee_Handbook_2026.pdf](self%20rag%20code/test_docs/Acme_Employee_Handbook_2026.pdf)
+    - [Meridian_Employee_Handbook.pdf](self%20rag%20code/test_docs/Meridian_Employee_Handbook.pdf)
+    - [Meridian_Information_Security_Policy.pdf](self%20rag%20code/test_docs/Meridian_Information_Security_Policy.pdf)
+- **Target Architecture Diagram:** [architecture.png](architecture.png)
+
+---
+
+## 2. Step-by-Step Self-RAG Walkthrough
+
+### Overview
+
+| Stage | Notebook | What Gets Added |
 | :--- | :--- | :--- |
-| Step 1 | [self_rag_step1.ipynb](self%20rag%20code/self_rag_step1.ipynb) | Retrieval decision (`decide_retrieval`), direct answer vs. vector retrieval |
-| Step 2 | [self_rag_step2.ipynb](self%20rag%20code/self_rag_step2.ipynb) | Document relevance grading (`is_relevant`) |
-| Step 3 | [self_rag_step3.ipynb](self%20rag%20code/self_rag_step3.ipynb) | Context-grounded generation (`generate_from_context`) & empty fallback (`no_relevant_docs`) |
-| CRAG Branch | [corrective_rag_web.ipynb](self%20rag%20code/corrective_rag_web.ipynb) | Query rewrite + Tavily web-search fallback looping into `is_relevant` |
-| Step 4 | [self_rag_step4.ipynb](self%20rag%20code/self_rag_step4.ipynb) | Support verification (`is_sup`: `fully_supported` / `partially_supported` / `no_support`) |
-| Step 5 | [self_rag_step5.ipynb](self%20rag%20code/self_rag_step5.ipynb) | Strict quote-only revision loop (`revise_answer` ↔ `is_sup`, `MAX_RETRIES=10`) |
-| Step 6 | [self_rag_step6.ipynb](self%20rag%20code/self_rag_step6.ipynb) | Answer usefulness check (`is_use`: `useful` / `not_useful`) |
-| Final | [self_rag_final.ipynb](self%20rag%20code/self_rag_final.ipynb) | Complete Self-RAG with `rewrite_question` → `retrieve` retry loop (`MAX_REWRITE_TRIES=3`) |
+| Step 1 | [self rag code/self_rag_step1.ipynb](self%20rag%20code/self_rag_step1.ipynb) | Decide whether to search documents or answer directly |
+| Step 2 | [self rag code/self_rag_step2.ipynb](self%20rag%20code/self_rag_step2.ipynb) | Check if the retrieved documents are actually relevant |
+| Step 3 | [self rag code/self_rag_step3.ipynb](self%20rag%20code/self_rag_step3.ipynb) | Generate an answer from relevant documents (or say none were found) |
+| Web Fallback | [self rag code/corrective_rag_web.ipynb](self%20rag%20code/corrective_rag_web.ipynb) | Fall back to Tavily web search when local documents don't help |
+| Step 4 | [self rag code/self_rag_step4.ipynb](self%20rag%20code/self_rag_step4.ipynb) | Verify if the generated answer is backed by the documents |
+| Step 5 | [self rag code/self_rag_step5.ipynb](self%20rag%20code/self_rag_step5.ipynb) | Automatically revise unsupported answers in a retry loop |
+| Step 6 | [self rag code/self_rag_step6.ipynb](self%20rag%20code/self_rag_step6.ipynb) | Verify if the grounded answer actually answers the user's question |
+| Final | [self rag code/self_rag_final.ipynb](self%20rag%20code/self_rag_final.ipynb) | Rewrite the question and try retrieving again if the answer wasn't useful |
 
 ---
 
-### Step 1 — Adaptive Retrieval Gate (`decide_retrieval`)
+### Step 1 — Decide Whether to Search Documents
 
-**Notebook:** [self_rag_step1.ipynb](self%20rag%20code/self_rag_step1.ipynb)
-
-- **State:** `question`, `need_retrieval`, `docs`, `answer`
-- **What was built:**
-  - Loaded the 3 PDFs from `test_docs/`, split into chunks, and indexed them in `FAISS`.
-  - Added `decide_retrieval` using `llm.with_structured_output(RetrieveDecision)` to decide whether external documents are required.
-  - Added `route_after_decide` branching to `generate_direct` (general knowledge) or `retrieve` (FAISS top-4 lookup, wired temporarily to `END`).
-- **Observed test:** `"What is Pyramid"` routed to `generate_direct` and answered from general knowledge.
+- **File:** `self rag code/self_rag_step1.ipynb` ([open notebook](self%20rag%20code/self_rag_step1.ipynb))
+- **What it does:** Instead of blindly searching documents for every question, the assistant first asks Gemini whether company documents are needed.
+- **Paths at this step:**
+  - **General knowledge path:** `START` → `decide_retrieval` → `generate_direct` → `END` *(answers directly without touching the PDFs)*
+  - **Document lookup path:** `START` → `decide_retrieval` → `retrieve` → `END` *(fetches the top 4 matching chunks from FAISS; stopped here temporarily while building Step 1)*
+- **Test run:** Asking *"What is Pyramid"* took the general knowledge path and answered without retrieval.
 
 ![Step 1 Graph](docs/graphs/step1_decide_retrieval.png)
 
 ---
 
-### Step 2 — Document Relevance Grading (`is_relevant`)
+### Step 2 — Filter Out Irrelevant Documents
 
-**Notebook:** [self_rag_step2.ipynb](self%20rag%20code/self_rag_step2.ipynb)
-
-- **State additions:** `relevant_docs: List[Document]`
-- **What was built:**
-  - Added `is_relevant` after `retrieve`, using `RelevanceDecision` to grade each retrieved chunk individually and filter `docs` down to `relevant_docs`.
-- **Observed test:** `"Who is meridian company security policy"` retrieved and printed relevant chunks from `Meridian_Information_Security_Policy.pdf`.
+- **File:** `self rag code/self_rag_step2.ipynb` ([open notebook](self%20rag%20code/self_rag_step2.ipynb))
+- **What it does:** After fetching 4 chunks from the PDFs, Gemini checks each chunk one by one and keeps only the ones relevant to the question.
+- **Paths at this step:**
+  - **General knowledge path:** `START` → `decide_retrieval` → `generate_direct` → `END`
+  - **Retrieval + filter path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `END`
+- **Test run:** Asking *"Who is meridian company security policy"* fetched and kept relevant sections from `Meridian_Information_Security_Policy.pdf`.
 
 ![Step 2 Graph](docs/graphs/step2_is_relevant.png)
 
 ---
 
-### Step 3 — Context Generation & Fallback (`generate_from_context` / `no_relevant_docs`)
+### Step 3 — Answer Using Only Relevant Documents
 
-**Notebook:** [self_rag_step3.ipynb](self%20rag%20code/self_rag_step3.ipynb)
-
-- **State additions:** `context: str`
-- **What was built:**
-  - Added `route_after_relevance` after `is_relevant`:
-    - If `relevant_docs` is non-empty → `generate_from_context` (joins `relevant_docs` into `context` and answers strictly from it).
-    - Otherwise → `no_relevant_docs` (returns `"No relevant document found."`).
-- **Observed test:** `"What is the refund policy of BabbarSher"` found no matching chunks and returned `"No relevant document found."`.
+- **File:** `self rag code/self_rag_step3.ipynb` ([open notebook](self%20rag%20code/self_rag_step3.ipynb))
+- **What it does:** Adds the answer-generation step. If useful chunks remain after filtering, it writes an answer strictly from those chunks; if none are relevant, it safely stops instead of guessing.
+- **Paths at this step:**
+  - **General knowledge path:** `START` → `decide_retrieval` → `generate_direct` → `END`
+  - **Found relevant docs path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `generate_from_context` → `END`
+  - **No relevant docs path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `no_relevant_docs` → `END`
+- **Test run:** Asking *"What is the refund policy of BabbarSher"* found 0 relevant chunks and returned `"No relevant document found."`.
 
 ![Step 3 Graph](docs/graphs/step3_generate_from_context.png)
 
 ---
 
-### Corrective-RAG Branch — Web Search Fallback (`rewrite_query` → `web_search`)
+### Web Fallback Experiment — Corrective RAG (CRAG)
 
-**Notebook:** [corrective_rag_web.ipynb](self%20rag%20code/corrective_rag_web.ipynb)
-
-- **State additions:** `web_query: str`
-- **What was built:**
-  - Replaced `no_relevant_docs` with a Corrective-RAG web fallback when local PDFs have no relevant chunks:
-    - `rewrite_query_node` (`WebQuery` schema) condenses the question into a keyword search query.
-    - `web_search_node` queries `TavilySearchResults(max_results=5)`, wraps hits into `Document`s, and loops back to `is_relevant`.
-- **Observed test:** `"Who won the Aus vs Zim World T20 match 2026 and who was the top scorer"` fell back to Tavily, graded the web snippets, and answered from live web results.
+- **File:** `self rag code/corrective_rag_web.ipynb` ([open notebook](self%20rag%20code/corrective_rag_web.ipynb))
+- **What it does:** Replaces the `"No relevant document found."` dead-end with a live web search. When local PDFs don't have the answer, it turns the question into a short search query, searches the web via Tavily, and sends those web results back through the relevance filter.
+- **Paths at this step:**
+  - **General knowledge path:** `START` → `decide_retrieval` → `generate_direct` → `END`
+  - **Local docs found path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `generate_from_context` → `END`
+  - **Web fallback path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `rewrite_query` → `web_search` → `is_relevant` → `generate_from_context` → `END`
+- **Test run:** Asking *"Who won the Aus vs Zim World T20 match 2026 and who was the top scorer"* found nothing in local PDFs, searched Tavily, filtered the web results, and answered accurately.
 
 ![Corrective RAG Web Graph](docs/graphs/corrective_rag_web.png)
 
 ---
 
-### Step 4 — Post-Generation Support Verification (`is_sup`)
+### Step 4 — Check If the Answer Is Supported (`is_sup`)
 
-**Notebook:** [self_rag_step4.ipynb](self%20rag%20code/self_rag_step4.ipynb)
-
-- **State additions:** `issup: Literal["fully_supported", "partially_supported", "no_support"]`, `evidence: List[str]`
-- **What was built:**
-  - Switched embeddings to `gemini-embedding-2` and renamed `no_relevant_docs` to `no_answer_found`.
-  - Added `is_sup` (`IsSUPDecision`) after `generate_from_context` to strictly check whether every claim in `answer` is explicitly supported by `context` without ungrounded interpretive phrasing, returning up to 3 verbatim `evidence` quotes.
-- **Observed test:** `"Describe Meridian company culture"` retrieved 4/4 relevant docs and was flagged as `partially_supported` with supporting evidence quotes.
+- **File:** `self rag code/self_rag_step4.ipynb` ([open notebook](self%20rag%20code/self_rag_step4.ipynb))
+- **What it does:** Adds a fact-checker after generation (`is_sup`) and upgrades embeddings to `gemini-embedding-2`. It compares the draft answer against the retrieved context and labels it `fully_supported`, `partially_supported`, or `no_support` along with exact supporting quotes.
+- **Paths at this step:**
+  - **General knowledge path:** `START` → `decide_retrieval` → `generate_direct` → `END`
+  - **No relevant docs path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `no_answer_found` → `END`
+  - **Generate + check support path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `generate_from_context` → `is_sup` → `END`
+- **Test run:** Asking *"Describe Meridian company culture"* was flagged as `partially_supported` because the draft answer added interpretive phrasing not explicitly written in the PDF.
 
 ![Step 4 Graph](docs/graphs/step4_is_sup.png)
 
 ---
 
-### Step 5 — Support Revision Loop (`revise_answer` ↔ `is_sup`)
+### Step 5 — Auto-Revise Unsupported Answers (`revise_answer`)
 
-**Notebook:** [self_rag_step5.ipynb](self%20rag%20code/self_rag_step5.ipynb)
-
-- **State additions:** `retries: int`
-- **What was built:**
-  - Updated generation/revision nodes to store `out.text` (clean `str` instead of `AIMessage.content` block lists).
-  - Added `accept_answer`, `revise_answer` (a strict quote-only reviser that outputs direct quotes from `context` and increments `retries`), and `route_after_issup` (`MAX_RETRIES = 10`, `recursion_limit = 80`).
-  - Wired `revise_answer` back to `is_sup` until `issup == "fully_supported"` or `retries >= MAX_RETRIES`.
-- **Observed test:** `"Describe Meridian company culture."` ran through the revision loop (`retries: 10`) and produced a quote-only bulleted response.
+- **File:** `self rag code/self_rag_step5.ipynb` ([open notebook](self%20rag%20code/self_rag_step5.ipynb))
+- **What it does:** Instead of stopping when an answer is only partially supported, the assistant sends it to a strict reviser (`revise_answer`) that strips out unsupported wording and rewrites using direct quotes from the context, then re-checks support up to `MAX_RETRIES = 10` times.
+- **Paths at this step:**
+  - **General knowledge path:** `START` → `decide_retrieval` → `generate_direct` → `END`
+  - **No relevant docs path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `no_answer_found` → `END`
+  - **Supported on first try:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `generate_from_context` → `is_sup` → `accept_answer` → `END`
+  - **Revision loop path:** `...` → `is_sup` → `revise_answer` → `is_sup` *(repeats until `fully_supported` or `retries >= 10`)* → `accept_answer` → `END`
+- **Test run:** *"Describe Meridian company culture."* entered the revision loop and returned a quote-only bulleted answer.
 
 ![Step 5 Graph](docs/graphs/step5_revise_loop.png)
 
 ---
 
-### Step 6 — Answer Usefulness Check (`is_use`)
+### Step 6 — Check If the Answer Is Actually Useful (`is_use`)
 
-**Notebook:** [self_rag_step6.ipynb](self%20rag%20code/self_rag_step6.ipynb)
-
-- **State additions:** `isuse: Literal["useful", "not_useful"]`, `use_reason: str`
-- **What was built:**
-  - Added `is_use` (`IsUSEDecision`) and `route_after_isuse`:
-    - `is_sup` routes `"accept_answer"` into `is_use` instead of `END`.
-    - `is_use` checks whether the grounded answer actually addresses the user's question: `"useful"` → `END`, `"not_useful"` → `no_answer_found` → `END`.
-- **Observed test:** `"Who is the policy owner of Meridian Information Security Policy?"` passed with `issup: fully_supported`, `isuse: useful`, `retries: 0`, returning: *"The policy owner of the Meridian Information Security Policy is the Chief Information Security Officer (CISO)."*
+- **File:** `self rag code/self_rag_step6.ipynb` ([open notebook](self%20rag%20code/self_rag_step6.ipynb))
+- **What it does:** An answer can be 100% faithful to the PDFs and still fail to answer what the user asked. `is_use` adds a final usefulness check after `is_sup` accepts the answer.
+- **Paths at this step:**
+  - **General knowledge path:** `START` → `decide_retrieval` → `generate_direct` → `END`
+  - **No relevant docs path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `no_answer_found` → `END`
+  - **Support revision loop:** `generate_from_context` → `is_sup` ↔ `revise_answer` *(until supported or max retries)* → `is_use`
+  - **Useful answer path:** `is_use` → `END`
+  - **Not useful fallback path:** `is_use` → `no_answer_found` → `END`
+- **Test run:** *"Who is the policy owner of Meridian Information Security Policy?"* passed both checks (`fully_supported` and `useful`) in `0` retries and answered: *"The policy owner of the Meridian Information Security Policy is the Chief Information Security Officer (CISO)."*
 
 ![Step 6 Graph](docs/graphs/step6_is_use.png)
 
 ---
 
-### Final Self-RAG — Question Rewriting Loop (`rewrite_question` → `retrieve`)
+### Final Self-RAG — Rewrite the Question & Retry (`rewrite_question`)
 
-**Notebook:** [self_rag_final.ipynb](self%20rag%20code/self_rag_final.ipynb)
-
-- **State additions:** `retrieval_query: str`, `rewrite_tries: int`
-- **What was built:**
-  - Added `rewrite_question` (`RewriteDecision`) and updated `retrieve` to read `state.get("retrieval_query") or state["question"]`.
-  - Updated `route_after_isuse` (`MAX_REWRITE_TRIES = 3`):
-    - `"useful"` → `END`
-    - `"not_useful"` and `rewrite_tries < MAX_REWRITE_TRIES` → `rewrite_question` → `retrieve` (clears `docs`, `relevant_docs`, `context` and increments `rewrite_tries`)
-    - `"not_useful"` and `rewrite_tries >= MAX_REWRITE_TRIES` → `no_answer_found` → `END`
-- **Observed test:** `"Who is the policy owner of Meridian Information Security Policy?"` retrieved 4/4 relevant docs from `Meridian_Information_Security_Policy.pdf`, verified `issup: fully_supported` and `isuse: useful` with `rewrite_tries: 0` and `retries: 0`.
+- **File:** `self rag code/self_rag_final.ipynb` ([open notebook](self%20rag%20code/self_rag_final.ipynb))
+- **What it does:** Completes the full Self-RAG loop. If `is_use` decides the answer wasn't useful, instead of immediately giving up, `rewrite_question` rephrases the query for better vector search and loops back to `retrieve` (up to `MAX_REWRITE_TRIES = 3` attempts).
+- **All paths in the final graph:**
+  1. **Direct answer path:** `START` → `decide_retrieval` → `generate_direct` → `END`
+  2. **No relevant docs path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `no_answer_found` → `END`
+  3. **Happy RAG path:** `START` → `decide_retrieval` → `retrieve` → `is_relevant` → `generate_from_context` → `is_sup` → `is_use` → `END`
+  4. **Support-fix loop:** `is_sup` → `revise_answer` → `is_sup` *(up to 10 times)* → `is_use`
+  5. **Question-rewrite loop:** `is_use` → `rewrite_question` → `retrieve` → `is_relevant` → `...` *(up to 3 times; if still not useful after 3 rewrites → `no_answer_found` → `END`)*
+- **Test run:** *"Who is the policy owner of Meridian Information Security Policy?"* found 4/4 relevant chunks on the first pass (`rewrite_tries: 0`, `retries: 0`) and returned the CISO answer.
 
 ![Final Self-RAG Graph](docs/graphs/final_rewrite_loop.png)
 
 ---
 
-## 3. Production Application Scaffolding (`template.py`)
+## 3. Production Code Scaffolding & Configuration
 
-Added and corrected [template.py](template.py) to align with `uv_build`'s `src/cloudops_sentinel/` package layout (and ensure parent directories exist before `touch()`), then generated the project skeleton (placeholder files ready to be implemented):
+After finalizing the notebook flow, we prepared the production folder layout and configuration:
 
-- **Root entrypoints & container:** [app.py](app.py), [data_ingestion.py](data_ingestion.py), [Dockerfile](Dockerfile)
-- **Package modules (`src/cloudops_sentinel/`):**
-  - [__init__.py](src/cloudops_sentinel/__init__.py)
-  - [config.py](src/cloudops_sentinel/config.py)
-  - [db.py](src/cloudops_sentinel/db.py)
-  - [ingestion.py](src/cloudops_sentinel/ingestion.py)
-  - [models.py](src/cloudops_sentinel/models.py)
-  - [self_rag.py](src/cloudops_sentinel/self_rag.py)
-  - [vectorstore.py](src/cloudops_sentinel/vectorstore.py)
-- **Frontend & runtime directories:** [templates/index.html](templates/index.html), [static/styles.css](static/styles.css), [static/app.js](static/app.js), `documents/`, `uploads/`, `data/`
+- **Project Scaffold ([template.py](template.py)):** Updated `template.py` to match the `src/cloudops_sentinel/` package layout in [pyproject.toml](pyproject.toml) and safely create parent folders, then generated the project skeleton:
+  - **App & Ingestion Entrypoints:** [app.py](app.py), [data_ingestion.py](data_ingestion.py), [Dockerfile](Dockerfile) *(placeholders)*
+  - **Package Modules (`src/cloudops_sentinel/`):** [__init__.py](src/cloudops_sentinel/__init__.py), [config.py](src/cloudops_sentinel/config.py), [db.py](src/cloudops_sentinel/db.py), [ingestion.py](src/cloudops_sentinel/ingestion.py), [models.py](src/cloudops_sentinel/models.py), [self_rag.py](src/cloudops_sentinel/self_rag.py), [vectorstore.py](src/cloudops_sentinel/vectorstore.py)
+  - **Frontend & Data Folders:** [templates/index.html](templates/index.html), [static/styles.css](static/styles.css), [static/app.js](static/app.js), `documents/`, `uploads/`, `data/`
+- **Configuration Implemented ([src/cloudops_sentinel/config.py](src/cloudops_sentinel/config.py)):**
+  - Loads `.env` from the repo root (`ROOT`), configures Google Gemini, Pinecone, Tavily, and Self-RAG retry/top-k limits, and exposes `settings.database_file` as a `@property` that resolves `data/audit.db` relative to the project root. Verified cleanly via `get_settings()`.
 
 ---
 
-## 4. Next Steps for Productionization
+## 4. Next Steps
 
-1. **Port Self-RAG into `src/cloudops_sentinel/`:** Implement the finalized graph from [self_rag_final.ipynb](self%20rag%20code/self_rag_final.ipynb) across `config.py`, `models.py`, `ingestion.py`, `vectorstore.py`, and `self_rag.py`.
-2. **Persist the vector index & state:** Save/load the vector index (`data/`) and implement `db.py` / `data_ingestion.py` so chunks aren't re-embedded on every startup.
-3. **Wire API & frontend (`app.py`):** Implement `app.py`, `templates/index.html`, and `static/` (adding web dependencies such as `fastapi`, `uvicorn`, `jinja2`, and `python-multipart` via `uv add` when ready).
-4. **Optional CRAG integration & deprecation cleanup:** If web fallback is desired in the final Self-RAG pipeline, merge `web_search` from [corrective_rag_web.ipynb](self%20rag%20code/corrective_rag_web.ipynb) using `TavilySearch` from `langchain-tavily` (with capped web retries) instead of the deprecated `TavilySearchResults`.
+1. **Build the production modules (`src/cloudops_sentinel/`):** Implement `models.py`, `ingestion.py`, `vectorstore.py` (Pinecone), `db.py` (SQLite audit log), and `self_rag.py` (porting the final graph + optional `TavilySearch` fallback).
+2. **Build the API & UI:** Implement `data_ingestion.py`, `app.py`, and the `templates/` + `static/` frontend (adding `fastapi`, `uvicorn`, `pinecone`, `langchain-pinecone`, etc. via `uv add` when ready).
+3. **Containerize:** Complete [Dockerfile](Dockerfile) once the app runs end-to-end.
