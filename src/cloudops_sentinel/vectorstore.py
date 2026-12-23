@@ -19,6 +19,7 @@ def get_embeddings():
 
 
 
+@lru_cache
 def get_pinecone_client():
     s = get_settings()
     if not s.pinecone_api_key:
@@ -28,6 +29,7 @@ def get_pinecone_client():
 
 
 
+@lru_cache
 def ensure_index():
     """Create the Pinecone index if needed and verify embedding dimension compatibility."""
     s = get_settings()
@@ -57,6 +59,7 @@ def ensure_index():
 
 
 
+@lru_cache
 def get_vector_store():
     s = get_settings()
     index = ensure_index()
