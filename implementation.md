@@ -264,4 +264,4 @@ See [self_rag_explanation.md](self_rag_explanation.md) for each node in detail.
 1. **Fix the known issues** above, starting with the cold-start race and old chunks.
 2. **Add automated tests** for graph routing, ingestion and the API.
 3. **Add authentication** and an upload size limit.
-4. **Deploy:** The [Dockerfile](Dockerfile) and [.dockerignore](.dockerignore) are written, and their install and start steps work when run by hand. The image itself still needs a first build. The [README](README.md#deploy-to-digitalocean) explains why a DigitalOcean Droplet suits this app better than App Platform.
+4. **Deploy to Render:** The [Dockerfile](Dockerfile) is ready, and the [README](README.md#deploy-to-render) has the steps. Its instructions were run on the real Linux base images and the app started correctly, but it hasn't been deployed yet.

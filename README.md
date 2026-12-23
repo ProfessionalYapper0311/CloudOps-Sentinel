@@ -6,7 +6,7 @@ An incident-response copilot for SRE, DevOps and platform teams. It answers ques
 
 ![An answer from the checkout runbook, with the path it took lit up on the Self-RAG graph](docs/screenshots/chat.png)
 
-**Contents:** [Why Self-RAG](#why-self-rag) · [Features](#features) · [How it works](#how-it-works) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Folder structure](#folder-structure) · [Getting started](#getting-started) · [Using it](#using-it) · [Configuration](#configuration) · [Deploy to DigitalOcean](#deploy-to-digitalocean) · [API](#api) · [Security and data](#security-and-data) · [Development](#development) · [Known limitations](#known-limitations) · [Roadmap](#roadmap)
+**Contents:** [Why Self-RAG](#why-self-rag) · [Features](#features) · [How it works](#how-it-works) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Folder structure](#folder-structure) · [Getting started](#getting-started) · [Using it](#using-it) · [Configuration](#configuration) · [Deploy to Render](#deploy-to-render) · [API](#api) · [Security and data](#security-and-data) · [Development](#development) · [Known limitations](#known-limitations) · [Roadmap](#roadmap)
 
 ## Why Self-RAG
 
@@ -257,40 +257,22 @@ All settings are read from `.env`. Restart the app after changing them.
 
 `TOP_K` affects speed and cost, because each retrieved chunk is graded with its own model call. With the defaults, the shortest runbook answer takes nine Gemini chat calls.
 
-## Deploy to DigitalOcean
+## Deploy to Render
 
-Use a **Droplet**. App Platform can build the Dockerfile, but it has no persistent disk, so conversation memory and the audit log would be erased on every deployment. It would also give an app with no login a public address.
+> **Add a login first, or keep the address private.** A Render web service has a public URL and this app has no login. Anyone who finds it can use your API keys, upload files and read the audit log. Render can limit access by IP address, but only on its Scale and Enterprise plans.
 
-1. Create an Ubuntu Droplet with Docker installed. 2 GB of memory is a comfortable size.
-2. On the Droplet, get the code:
+1. Push your code to GitHub. In Render, choose **New > Web Service** and connect the repository. Render finds the [Dockerfile](Dockerfile) by itself.
+2. Pick a paid instance type. Starter (512 MB) is enough to begin with, since the app uses about 180 MB when idle.
+3. Under **Environment**, choose **Import from .env**, then check that every name and value came through correctly. Don't add `PORT`, because Render sets it.
+4. Under **Advanced**, add a disk with the mount path `/app/data`, and set the health check path to `/api/health`.
+5. Deploy. If your runbooks aren't in Pinecone yet, [index them](#3-index-the-sample-runbooks) from your own computer.
 
-   ```bash
-   git clone https://github.com/ProfessionalYapper0311/CloudOps-Sentinel.git
-   cd CloudOps-Sentinel
-   ```
+Good to know:
 
-3. From your computer, copy your settings. They are not in Git.
-
-   ```bash
-   scp .env root@YOUR_DROPLET_IP:/root/CloudOps-Sentinel/.env
-   ```
-
-4. On the Droplet, make the file readable only by the container's user, which has ID 1000:
-
-   ```bash
-   chown 1000 .env && chmod 600 .env
-   ```
-
-5. Run the build and run commands from [Run with Docker instead](#run-with-docker-instead). Skip indexing if your runbooks are already in Pinecone.
-6. From your computer, open a private tunnel, then visit <http://localhost:8080>:
-
-   ```bash
-   ssh -L 8080:localhost:8080 root@YOUR_DROPLET_IP
-   ```
-
-Keep `127.0.0.1` in the `-p` option. Without it the app is open to the internet, and Ubuntu's `ufw` firewall doesn't block ports that Docker publishes. To give a team access, put a reverse proxy with HTTPS and a login in front, such as Nginx or Caddy.
-
-To release a new version, run `git pull`, build again, remove the old container with `docker rm -f cloudops-sentinel`, and repeat the run command. The volumes keep your data.
+- **Free instances lose data.** They can't have a disk and they sleep after 15 minutes without traffic, which erases conversation memory and the audit log.
+- **Uploaded files aren't kept.** The disk covers only `/app/data`, so the original files disappear on the next deployment. Their indexed text stays in Pinecone, which is what answers use.
+- **Deployments cause a short outage.** Render stops the old version before starting the new one when a service has a disk.
+- **Run one instance.** Render doesn't scale services that have a disk.
 
 ## API
 

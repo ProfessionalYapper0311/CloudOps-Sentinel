@@ -26,15 +26,19 @@ RUN uv sync --locked --no-dev
 # ---------- Run: only the app and its environment ----------
 FROM python:3.13-slim
 
-ENV PATH="/app/.venv/bin:$PATH" \
+# Render sets PORT when the service starts (10000 by default). 8080 is for running it anywhere else.
+ENV HOME=/home/app \
+    PATH="/app/.venv/bin:$PATH" \
+    PORT=8080 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# UID 1000 is the usual first user on Linux, so a private .env mounted from there stays readable.
-RUN useradd --create-home --user-group --uid 1000 app \
-    && install -d -o app -g app data uploads
+# Render makes secret files readable to group 1000, so the app user belongs to it.
+RUN groupadd --gid 1000 app \
+    && useradd --create-home --uid 1000 --gid 1000 app \
+    && mkdir data uploads
 
 COPY --from=builder /app/.venv ./.venv
 COPY app.py data_ingestion.py ./
@@ -42,12 +46,16 @@ COPY src ./src
 COPY templates ./templates
 COPY static ./static
 
-USER app
 EXPOSE 8080
 
-# Only confirms that the web server responds. It doesn't call Gemini, Pinecone or Tavily.
+# For local Docker. On Render, set the health check path to /api/health instead.
+# It only confirms that the web server responds, not Gemini, Pinecone or Tavily.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=4)"]
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['PORT'] + '/api/health', timeout=4)"]
+
+# A disk mounted at /app/data can belong to root. So the container starts as root, gives the
+# data folders to the app user, then drops root before running the command below ("$@").
+ENTRYPOINT ["sh", "-c", "chown -R app:app /app/data /app/uploads && exec setpriv --reuid=app --regid=app --init-groups \"$@\"", "--"]
 
 # One worker, because conversation memory and the audit log are local SQLite files.
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["sh", "-c", "exec uvicorn app:app --host 0.0.0.0 --port \"$PORT\""]
