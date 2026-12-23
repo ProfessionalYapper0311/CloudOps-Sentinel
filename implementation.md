@@ -11,7 +11,7 @@ An easy-to-follow record of what we have built so far in **CloudOps-Sentinel**, 
   - Uses Google Gemini (`gemini-3.5-flash-lite` for chat/decisions and `gemini-embedding-001` / `gemini-embedding-2` for embeddings), LangGraph, LangChain, FAISS (for notebook prototyping), and Tavily (for web search).
 - **Environment & Git Safety (`.env`, `.env.ignore`, `.gitignore`):**
   - [.gitignore](.gitignore) blocks `.env`, `.venv/`, `uploads/`, `data/`, and local database files while keeping [.env.ignore](.env.ignore) trackable as a safe template.
-  - [.env](.env) and [.env.ignore](.env.ignore) hold settings for:
+  - `.env` and [.env.ignore](.env.ignore) hold settings for:
     - **Google Gemini:** `GOOGLE_API_KEY`, `GEMINI_MODEL`, `GEMINI_EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` (`3072`)
     - **Pinecone (vector DB for production):** `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_NAMESPACE`, `PINECONE_CLOUD`, `PINECONE_REGION`
     - **Web Search:** `TAVILY_API_KEY`
@@ -22,7 +22,7 @@ An easy-to-follow record of what we have built so far in **CloudOps-Sentinel**, 
     - [Acme_Employee_Handbook_2026.pdf](self%20rag%20code/test_docs/Acme_Employee_Handbook_2026.pdf)
     - [Meridian_Employee_Handbook.pdf](self%20rag%20code/test_docs/Meridian_Employee_Handbook.pdf)
     - [Meridian_Information_Security_Policy.pdf](self%20rag%20code/test_docs/Meridian_Information_Security_Policy.pdf)
-- **Target Architecture Diagram:** [architecture.png](architecture.png)
+- **Original Concept Diagram:** [docs/graphs/architecture.png](docs/graphs/architecture.png) *(an early design using OpenAI, Docker and DigitalOcean; the [README](README.md#architecture) shows what was actually built)*
 
 ---
 
@@ -163,7 +163,7 @@ An easy-to-follow record of what we have built so far in **CloudOps-Sentinel**, 
 After finalizing the notebook flow, we prepared the production folder layout and configuration:
 
 - **Project Scaffold ([template.py](template.py)):** Updated `template.py` to match the `src/cloudops_sentinel/` package layout in [pyproject.toml](pyproject.toml) and safely create parent folders, then generated the project skeleton:
-  - **App & Ingestion Entrypoints:** [app.py](app.py), [data_ingestion.py](data_ingestion.py), [Dockerfile](Dockerfile) *(placeholders)*
+  - **App & Ingestion Entrypoints:** [app.py](app.py), [data_ingestion.py](data_ingestion.py), [Dockerfile](Dockerfile) *(empty at this stage; the first two are filled in below)*
   - **Package Modules (`src/cloudops_sentinel/`):** [__init__.py](src/cloudops_sentinel/__init__.py), [config.py](src/cloudops_sentinel/config.py), [db.py](src/cloudops_sentinel/db.py), [ingestion.py](src/cloudops_sentinel/ingestion.py), [models.py](src/cloudops_sentinel/models.py), [self_rag.py](src/cloudops_sentinel/self_rag.py), [vectorstore.py](src/cloudops_sentinel/vectorstore.py)
   - **Frontend & Data Folders:** [templates/index.html](templates/index.html), [static/styles.css](static/styles.css), [static/app.js](static/app.js), `documents/`, `uploads/`, `data/`
 - **Configuration Implemented ([src/cloudops_sentinel/config.py](src/cloudops_sentinel/config.py)):**
@@ -171,8 +171,97 @@ After finalizing the notebook flow, we prepared the production folder layout and
 
 ---
 
-## 4. Next Steps
+## 4. Production Backend
 
-1. **Build the production modules (`src/cloudops_sentinel/`):** Implement `models.py`, `ingestion.py`, `vectorstore.py` (Pinecone), `db.py` (SQLite audit log), and `self_rag.py` (porting the final graph + optional `TavilySearch` fallback).
-2. **Build the API & UI:** Implement `data_ingestion.py`, `app.py`, and the `templates/` + `static/` frontend (adding `fastapi`, `uvicorn`, `pinecone`, `langchain-pinecone`, etc. via `uv add` when ready).
-3. **Containerize:** Complete [Dockerfile](Dockerfile) once the app runs end-to-end.
+With the scaffold in place, the notebook graph was moved into real modules and connected to Pinecone, SQLite and FastAPI.
+
+### What Changed from the Notebooks
+
+| Area | Notebooks | Production |
+| :--- | :--- | :--- |
+| Vector store | FAISS, in memory | Pinecone serverless index |
+| Chunks retrieved | 4 | 5 (`TOP_K`) |
+| Web fallback | Separate experiment | Part of the main graph |
+| Follow-up questions | Not supported | Rewritten using saved conversation memory |
+| Support revisions | Up to 10 | Up to 2 (`MAX_SUPPORT_RETRIES`) |
+| Search rewrites | Up to 3 | Up to 2 for runbooks, then up to 2 for the web |
+
+### Modules
+
+- **Vector store ([vectorstore.py](src/cloudops_sentinel/vectorstore.py)):** Creates the Pinecone index if it is missing, and stops with a clear error if its dimensions don't match `EMBEDDING_DIMENSIONS`.
+- **Ingestion ([ingestion.py](src/cloudops_sentinel/ingestion.py), [data_ingestion.py](data_ingestion.py)):** Loads PDF, TXT, MD and DOCX files, splits them into 800-character chunks with 160 overlapping, and stores them. Chunk IDs are built from the file name, position and content, so indexing an unchanged file again doesn't create duplicates.
+- **Self-RAG graph ([self_rag.py](src/cloudops_sentinel/self_rag.py)):** The full graph with 14 nodes. `run_self_rag()` returns the answer, route, sources, check results and trace.
+- **Memory:** LangGraph's SQLite checkpointer saves each conversation by `thread_id` in `data/langgraph_memory.sqlite`.
+- **Audit log ([db.py](src/cloudops_sentinel/db.py)):** Saves every completed run to `data/audit.db`.
+- **Schemas ([models.py](src/cloudops_sentinel/models.py)):** Validates chat requests and defines the response shapes.
+- **API ([app.py](app.py)):** Serves the web page plus `/api/health`, `/api/chat`, `/api/upload` and `/api/audits`. Slow work runs in a thread pool so the server stays responsive.
+
+### Paths a Question Can Take
+
+- **General knowledge:** `contextualize` → `decide_retrieval` → `direct` → `commit_memory` → `END`
+- **Answered from runbooks:** `contextualize` → `decide_retrieval` → `retrieve` → `grade` → `generate` → `support` *(↔ `revise`)* → `usefulness` → `commit_memory` → `END`
+- **Runbook retry:** `grade` or `usefulness` → `rewrite_internal` → `retrieve` → `grade` → `...`
+- **Web fallback:** `grade` or `usefulness` → `rewrite_web` → `web_search` → `grade` → `generate` → `...`
+- **Safe refusal:** `grade` or `usefulness` → `no_answer` → `commit_memory` → `END`
+
+See [self_rag_explanation.md](self_rag_explanation.md) for each node in detail.
+
+![Production Self-RAG Graph](tests/self_rag_graph.png)
+
+---
+
+## 5. Web Console
+
+- **Files:** [templates/index.html](templates/index.html), [static/styles.css](static/styles.css), [static/app.js](static/app.js)
+- **What it does:** Gives engineers one console with three views: Incident copilot, Runbook vault and Audit trail. It uses plain HTML, CSS and JavaScript, with no framework or build step.
+
+| Part | What It Shows |
+| :--- | :--- |
+| Conversation | The answer, with its route, checks and sources. Clicking a citation highlights its source |
+| Answer path | A map of the 14-node graph with the run's route lit up. It can be played, scrubbed or clicked through step by step |
+| Stage cards | The result of Retrieve, Grade, Verify and Remember for the selected answer |
+| Sessions | Create, rename, switch and delete (with undo) |
+| Runbook vault | Drag and drop or file picker, with progress and a cell for each indexed chunk |
+| Audit trail | A chart of steps per run, search, route filters, and replay of any past run |
+| Command palette | `Ctrl` + `K` to switch views or sessions, run an action, or ask a question |
+| Health | Live backend status, with a banner when it is offline |
+
+![Chat view](docs/screenshots/chat.png)
+
+### Decisions Worth Knowing
+
+- **The path is real, not decorative.** Every graph node writes exactly one trace line, so the page can rebuild the exact route from the API response. The backend only reports the trace when a run finishes, so the map says it is waiting until then instead of faking progress.
+- **The map must match the graph.** Its nodes and edges are written by hand in `static/app.js`. If you change the graph or the trace wording in `self_rag.py`, update `NODES`, `EDGES` and `TRACE_RULES` there too.
+- **Colour carries meaning.** Lime is runbook evidence and passed checks, blue is web evidence, pink is general knowledge, and amber and red mean caution and failure. Labels and icons repeat the same information.
+- **Refusals don't show old check results.** When the route is `No Reliable Evidence`, the API can still return `fully_supported` for the draft it discarded. The page shows "No answer to check" instead.
+- **Citation numbers are only shown when they are certain.** The model cites retrieved chunks, but the API returns sources with repeats removed. If the two don't line up, the page shows `[passage 3]` instead of pointing to the wrong source.
+- **Answers are treated as untrusted text.** They can quote web pages, so they are never inserted as HTML, and only `http`, `https` and `mailto` links are clickable.
+- **Transcripts live in the browser.** The API has no endpoint for reading a thread back, so each session is kept in local storage.
+
+---
+
+## 6. Testing So Far
+
+- **Browser checks:** Chat, answer-path playback, sessions, uploads, audit trail, command palette, health and error states were run in Microsoft Edge against the real `app.py` with stubbed model calls. Layout and accessibility were checked from phone to wide-desktop sizes in both themes.
+- **Answer-path map:** All 14 nodes and 21 connections were compared with the compiled LangGraph graph and match.
+- **Real agent:** Runbook, general-knowledge, web-fallback and follow-up questions were answered using live Gemini, Pinecone and Tavily.
+- **Clean install:** `uv sync --locked` followed by `python app.py` started correctly from a fresh copy of the project, and every route responded.
+- **Not covered:** Uploads were tested with indexing stubbed, so no test file reached Pinecone. The browser checks were one-off scripts and are not in the repository.
+
+---
+
+## 7. Known Issues
+
+1. **Cold-start race:** The graph is built on the first question. If two arrive together, both build it, and one can fail with `database is locked` (seen in 2 of 150 tries, and never once the graph was built). *Fix: build the graph at startup.*
+2. **Old chunks stay after an edit:** Chunk IDs include the content, so uploading an edited runbook adds new chunks beside the old ones. *Fix: delete a file's existing chunks before indexing it.*
+3. **Slow under load:** The shortest runbook answer makes nine Gemini calls, five of them to grade chunks one at a time. Two questions at once took about 110 seconds while calls were being retried. *Possible fix: grade all chunks in one call.*
+4. **No login or upload size limit:** Keep the app on a trusted network for now.
+
+---
+
+## 8. Next Steps
+
+1. **Fix the known issues** above, starting with the cold-start race and old chunks.
+2. **Add automated tests** for graph routing, ingestion and the API.
+3. **Add authentication** and an upload size limit.
+4. **Containerize and deploy:** Complete the [Dockerfile](Dockerfile), which is still empty.
