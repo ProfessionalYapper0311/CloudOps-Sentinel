@@ -1,0 +1,20 @@
+# Ignore everything, then allow only what the image needs. New files, including
+# secrets, runbooks and notebooks, stay out unless they are added here.
+*
+
+!pyproject.toml
+!uv.lock
+!README.md
+!app.py
+!data_ingestion.py
+!src
+!static
+!templates
+
+# Never include these, even inside the allowed folders.
+**/__pycache__
+**/*.py[cod]
+**/.env*
+**/*.db
+**/*.sqlite*
+**/.DS_Store

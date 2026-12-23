@@ -163,7 +163,7 @@ An easy-to-follow record of what we have built so far in **CloudOps-Sentinel**, 
 After finalizing the notebook flow, we prepared the production folder layout and configuration:
 
 - **Project Scaffold ([template.py](template.py)):** Updated `template.py` to match the `src/cloudops_sentinel/` package layout in [pyproject.toml](pyproject.toml) and safely create parent folders, then generated the project skeleton:
-  - **App & Ingestion Entrypoints:** [app.py](app.py), [data_ingestion.py](data_ingestion.py), [Dockerfile](Dockerfile) *(empty at this stage; the first two are filled in below)*
+  - **App & Ingestion Entrypoints:** [app.py](app.py), [data_ingestion.py](data_ingestion.py), [Dockerfile](Dockerfile) *(empty at this stage; filled in later)*
   - **Package Modules (`src/cloudops_sentinel/`):** [__init__.py](src/cloudops_sentinel/__init__.py), [config.py](src/cloudops_sentinel/config.py), [db.py](src/cloudops_sentinel/db.py), [ingestion.py](src/cloudops_sentinel/ingestion.py), [models.py](src/cloudops_sentinel/models.py), [self_rag.py](src/cloudops_sentinel/self_rag.py), [vectorstore.py](src/cloudops_sentinel/vectorstore.py)
   - **Frontend & Data Folders:** [templates/index.html](templates/index.html), [static/styles.css](static/styles.css), [static/app.js](static/app.js), `documents/`, `uploads/`, `data/`
 - **Configuration Implemented ([src/cloudops_sentinel/config.py](src/cloudops_sentinel/config.py)):**
@@ -264,4 +264,4 @@ See [self_rag_explanation.md](self_rag_explanation.md) for each node in detail.
 1. **Fix the known issues** above, starting with the cold-start race and old chunks.
 2. **Add automated tests** for graph routing, ingestion and the API.
 3. **Add authentication** and an upload size limit.
-4. **Containerize and deploy:** Complete the [Dockerfile](Dockerfile), which is still empty.
+4. **Deploy:** The [Dockerfile](Dockerfile) and [.dockerignore](.dockerignore) are written, and their install and start steps work when run by hand. The image itself still needs a first build. The [README](README.md#deploy-to-digitalocean) explains why a DigitalOcean Droplet suits this app better than App Platform.

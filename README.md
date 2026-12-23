@@ -6,7 +6,7 @@ An incident-response copilot for SRE, DevOps and platform teams. It answers ques
 
 ![An answer from the checkout runbook, with the path it took lit up on the Self-RAG graph](docs/screenshots/chat.png)
 
-**Contents:** [Why Self-RAG](#why-self-rag) · [Features](#features) · [How it works](#how-it-works) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Folder structure](#folder-structure) · [Getting started](#getting-started) · [Using it](#using-it) · [Configuration](#configuration) · [API](#api) · [Security and data](#security-and-data) · [Development](#development) · [Known limitations](#known-limitations) · [Roadmap](#roadmap)
+**Contents:** [Why Self-RAG](#why-self-rag) · [Features](#features) · [How it works](#how-it-works) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Folder structure](#folder-structure) · [Getting started](#getting-started) · [Using it](#using-it) · [Configuration](#configuration) · [Deploy to DigitalOcean](#deploy-to-digitalocean) · [API](#api) · [Security and data](#security-and-data) · [Development](#development) · [Known limitations](#known-limitations) · [Roadmap](#roadmap)
 
 ## Why Self-RAG
 
@@ -84,7 +84,7 @@ flowchart TD
 - **Asking a question:** the browser calls `POST /api/chat`. The graph runs in a worker thread, the result is written to the audit log, and the answer returns with its sources and trace.
 - **Adding a runbook:** the file is split into chunks of up to 800 characters with 160 overlapping, embedded with Gemini, and stored in a Pinecone namespace.
 
-[docs/graphs/architecture.png](docs/graphs/architecture.png) is the original concept design. It differs from the current code: it shows OpenAI models, Docker and Nginx on DigitalOcean, and endpoints that were never built.
+[docs/graphs/architecture.png](docs/graphs/architecture.png) is the original concept design. It differs from the current code: it shows OpenAI models, an Nginx setup, and endpoints that were never built.
 
 ## Tech stack
 
@@ -131,7 +131,8 @@ CloudOps-Sentinel/
 ├── .env.ignore                 Template for your .env file
 ├── pyproject.toml, uv.lock     Dependencies and locked versions
 ├── requirements.txt            Top-level libraries, for reference
-└── Dockerfile                  Placeholder, currently empty
+├── Dockerfile                  Container image for the app
+└── .dockerignore               Limits what goes into the image
 
 Created at runtime and ignored by Git: .env, uploads/, data/
 ```
@@ -177,6 +178,34 @@ uv run python app.py
 ```
 
 Open <http://localhost:8080>. Interactive API docs are at <http://localhost:8080/docs>. The first start can take a while as the libraries load.
+
+### Run with Docker instead
+
+You need [Docker](https://docs.docker.com/get-started/get-docker/) and the `.env` file from step 2. In PowerShell, put each `docker run` command on one line without the backslashes.
+
+```bash
+docker build -t cloudops-sentinel .
+
+docker run -d --name cloudops-sentinel --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 \
+  -v "$(pwd)/.env:/app/.env:ro" \
+  -v sentinel-data:/app/data \
+  -v sentinel-uploads:/app/uploads \
+  cloudops-sentinel
+```
+
+- **Settings:** `.env` is mounted as a file because Docker's `--env-file` option doesn't accept the quotes or the spaces around `=` that Python does.
+- **Data:** the two named volumes keep conversation memory, the audit log and uploads when the container is replaced.
+- **Access:** `127.0.0.1` limits the app to the machine it runs on, because it has no login.
+
+To index the sample runbooks from the container:
+
+```bash
+docker run --rm \
+  -v "$(pwd)/.env:/app/.env:ro" \
+  -v "$(pwd)/documents:/app/documents:ro" \
+  cloudops-sentinel python data_ingestion.py
+```
 
 ## Using it
 
@@ -227,6 +256,41 @@ All settings are read from `.env`. Restart the app after changing them.
 | `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_ENDPOINT`, `LANGSMITH_PROJECT` | see `.env.ignore` | Optional tracing |
 
 `TOP_K` affects speed and cost, because each retrieved chunk is graded with its own model call. With the defaults, the shortest runbook answer takes nine Gemini chat calls.
+
+## Deploy to DigitalOcean
+
+Use a **Droplet**. App Platform can build the Dockerfile, but it has no persistent disk, so conversation memory and the audit log would be erased on every deployment. It would also give an app with no login a public address.
+
+1. Create an Ubuntu Droplet with Docker installed. 2 GB of memory is a comfortable size.
+2. On the Droplet, get the code:
+
+   ```bash
+   git clone https://github.com/ProfessionalYapper0311/CloudOps-Sentinel.git
+   cd CloudOps-Sentinel
+   ```
+
+3. From your computer, copy your settings. They are not in Git.
+
+   ```bash
+   scp .env root@YOUR_DROPLET_IP:/root/CloudOps-Sentinel/.env
+   ```
+
+4. On the Droplet, make the file readable only by the container's user, which has ID 1000:
+
+   ```bash
+   chown 1000 .env && chmod 600 .env
+   ```
+
+5. Run the build and run commands from [Run with Docker instead](#run-with-docker-instead). Skip indexing if your runbooks are already in Pinecone.
+6. From your computer, open a private tunnel, then visit <http://localhost:8080>:
+
+   ```bash
+   ssh -L 8080:localhost:8080 root@YOUR_DROPLET_IP
+   ```
+
+Keep `127.0.0.1` in the `-p` option. Without it the app is open to the internet, and Ubuntu's `ufw` firewall doesn't block ports that Docker publishes. To give a team access, put a reverse proxy with HTTPS and a login in front, such as Nginx or Caddy.
+
+To release a new version, run `git pull`, build again, remove the old container with `docker rm -f cloudops-sentinel`, and repeat the run command. The volumes keep your data.
 
 ## API
 
@@ -321,7 +385,7 @@ Keep `.env` out of Git; the repository's `.gitignore` already excludes it.
 - [ ] Replace a runbook's old chunks when it is uploaded again
 - [ ] Add automated tests
 - [ ] Add authentication and an upload size limit
-- [ ] Complete the Dockerfile and deployment setup
+- [ ] Make a first deployment and automate later ones
 
 ## More documentation
 
